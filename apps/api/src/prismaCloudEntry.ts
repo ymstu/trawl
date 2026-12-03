@@ -1,76 +1,63 @@
-// Temporary diagnostics for Prisma Cloud compute: find out which mounts are
-// writable, whether they keep directory permissions, and whether a file we ship
-// in the bundle stays executable. Remove once the deploy path is settled.
-
+// Temporary diagnostics: what can the Prisma Cloud compute runtime execute?
 import fs from "node:fs"
-import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { copyFileSync, chmodSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
 
-const describe = (path: string): string => {
+const check = (path: string) => console.log(`[diag] ${existsSync(path) ? "yes" : "no "} ${path}`)
+
+for (const path of [
+  "/bin/sh",
+  "/bin/bash",
+  "/usr/bin/env",
+  "/usr/local/bin/bun",
+  "/usr/bin/bun",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/google-chrome",
+  "/usr/bin/firefox",
+  "/opt/camoufox/camoufox",
+]) check(path)
+
+for (const dir of ["/opt", "/usr/local/bin", "/usr/bin"]) {
   try {
-    const st = statSync(path)
-    return `mode=${(st.mode & 0o7777).toString(8)} uid=${st.uid} gid=${st.gid}`
+    const names = fs.readdirSync(dir).filter((n) => /chrome|chromium|firefox|camoufox|bun|node|sh|env/i.test(n))
+    console.log(`[diag] ${dir}: ${names.slice(0, 40).join(", ") || "(none matching)"}`)
   } catch (error) {
-    return `stat failed: ${(error as NodeJS.ErrnoException).code ?? error}`
+    console.log(`[diag] ${dir}: ${(error as NodeJS.ErrnoException).code ?? error}`)
   }
 }
 
-console.log(`[diag] uid=${process.getuid?.()} gid=${process.getgid?.()} HOME=${process.env.HOME} cwd=${process.cwd()}`)
-try {
-  const mounts = fs
-    .readFileSync("/proc/mounts", "utf8")
-    .split("\n")
-    .filter((line) => line.includes(" /mnt") || line.includes(" /tmp ") || line.includes(" /dev/shm ") || line.includes(" / "))
-  console.log(`[diag] mounts:\n${mounts.join("\n")}`)
-} catch (error) {
-  console.log(`[diag] mounts unreadable: ${error}`)
-}
-
-try {
-  console.log(`[diag] /mnt/app/home entries: ${fs.readdirSync("/mnt/app/home").join(", ")}`)
-  for (const entry of fs.readdirSync("/mnt/app/home")) {
-    console.log(`[diag]   ${entry} ${describe(join("/mnt/app/home", entry))}`)
-  }
-} catch (error) {
-  console.log(`[diag] /mnt/app/home listing failed: ${error}`)
-}
-
-// The bundle is read-only, but a shipped file may keep its executable bit.
-const shipped = join(import.meta.dir, "exec-probe.sh")
-console.log(`[diag] shipped probe ${describe(shipped)}`)
-const shippedRun = spawnSync(shipped, { timeout: 5_000 })
-console.log(`[diag] shipped probe run: status=${shippedRun.status} error=${shippedRun.error?.message ?? "none"}`)
-
-for (const dir of ["/mnt/app/home", "/tmp", "/var/tmp", "/dev/shm"]) {
-  const unique = join(dir, `trawl-diag-${Date.now()}-${process.pid}`)
+for (const dir of ["/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib64"]) {
   try {
-    mkdirSync(unique)
-    console.log(`[diag] ${unique} ${describe(unique)}`)
-    const sub = join(unique, "sub")
-    mkdirSync(sub)
-    console.log(`[diag] ${sub} ${describe(sub)}`)
-    const script = join(sub, "run.sh")
-    writeFileSync(script, "#!/bin/sh\nexit 0\n")
-    console.log(`[diag] ${script} written ${describe(script)}`)
-    try {
-      fs.chmodSync(script, 0o755)
-      console.log(`[diag] chmod ok ${describe(script)}`)
-    } catch (error) {
-      console.log(`[diag] chmod failed: ${(error as NodeJS.ErrnoException).code ?? error}`)
-    }
-    const run = spawnSync(script, { timeout: 5_000 })
-    console.log(`[diag] run: status=${run.status} error=${run.error?.message ?? "none"}`)
+    const all = fs.readdirSync(dir)
+    const wanted = ["libgtk-3", "libnss3", "libnspr4", "libdbus-1", "libasound", "libgbm", "libX11", "libatk-1.0", "libcairo", "libpango", "libfontconfig", "libdrm", "libxkbcommon"]
+    console.log(`[diag] ${dir}: ${wanted.map((w) => `${w}=${all.some((n) => n.startsWith(w)) ? "y" : "n"}`).join(" ")}`)
   } catch (error) {
-    console.log(`[diag] ${unique} failed: ${(error as NodeJS.ErrnoException).code ?? error}`)
+    console.log(`[diag] ${dir}: ${(error as NodeJS.ErrnoException).code ?? error}`)
+  }
+}
+
+// ELF execution probe: copy the running bun binary somewhere writable.
+const bun = process.execPath
+console.log(`[diag] execPath=${bun}`)
+for (const dir of ["/tmp", "/mnt/app/home"]) {
+  const copy = join(dir, `bun-probe-${process.pid}`)
+  try {
+    copyFileSync(bun, copy)
+    chmodSync(copy, 0o755)
+    const run = spawnSync(copy, ["--version"], { timeout: 10_000, encoding: "utf8" })
+    console.log(`[diag] elf exec ${dir}: status=${run.status} out=${(run.stdout ?? "").trim()} err=${run.error?.message ?? (run.stderr ?? "").trim()}`)
+  } catch (error) {
+    console.log(`[diag] elf exec ${dir} failed: ${(error as NodeJS.ErrnoException).code ?? error}`)
   } finally {
-    rmSync(unique, { recursive: true, force: true })
+    try {
+      fs.rmSync(copy, { force: true })
+    } catch {}
   }
 }
 
-// Point the launcher at a cache on the roomiest mount for now; the diagnostics
-// above decide the final layout.
-process.env.XDG_CACHE_HOME = "/mnt/app/home/trawl-cache"
-process.env.TMPDIR = "/mnt/app/home/trawl-tmp"
+const shell = spawnSync("/bin/sh", ["-c", "echo shell-ok"], { timeout: 5_000, encoding: "utf8" })
+console.log(`[diag] shell: status=${shell.status} out=${(shell.stdout ?? "").trim()} err=${shell.error?.message ?? (shell.stderr ?? "").trim()}`)
 
-await import("./index")
+process.exit(0)

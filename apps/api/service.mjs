@@ -5,5 +5,7 @@ import { compute } from "@prisma/composer-prisma-cloud";
 export default compute({
   name: "api",
   deps: {},
-  build: node({ module: import.meta.url, dir: "src", entry: "index.ts", dependencies: "external" }),
+  // `scripts/build-api-deploy.ts` emits a complete bundle (JS plus the native
+  // packages that cannot be bundled), so deploy copies it as-is.
+  build: node({ module: import.meta.url, dir: "dist", entry: "index.js", dependencies: "bundled" }),
 });

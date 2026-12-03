@@ -7,6 +7,8 @@
 // fails on this target). Full tier 2-4 scraping stays on the Docker image in
 // apps/api/Dockerfile, which bundles the browser and its libraries.
 
+export {}
+
 if (process.env.BROWSER_COLD_BOOT === undefined) {
   process.env.BROWSER_COLD_BOOT = "true"
 }

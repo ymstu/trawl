@@ -39,10 +39,7 @@ if (!result.success) {
 
 // powProcess spawns this by a path relative to import.meta.url, which the
 // bundle keeps as the bundle directory.
-await cp(
-  join(root, "packages/tiers/src/utils/nativePowSolver.ts"),
-  join(out, "nativePowSolver.ts"),
-)
+await cp(join(root, "packages/tiers/src/utils/nativePowSolver.ts"), join(out, "nativePowSolver.ts"))
 
 // Bundled camoufox reads these from `path.join(import.meta.dirname, "data-files")`.
 const require = createRequire(import.meta.url)

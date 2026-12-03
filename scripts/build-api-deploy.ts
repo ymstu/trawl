@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm } from "node:fs/promises"
+import { chmod, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -77,5 +77,10 @@ while (queue.length > 0) {
     if (!copied.has(dependency)) queue.push(dependency)
   }
 }
+
+// Diagnostic: does the artifact keep the executable bit?
+const probe = join(out, "exec-probe.sh")
+await writeFile(probe, "#!/bin/sh\nexit 0\n")
+await chmod(probe, 0o755)
 
 console.log(`[build-api-deploy] bundle ready at ${out} (${copied.size} packages copied)`)

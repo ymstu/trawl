@@ -1,85 +1,76 @@
-// Prisma Cloud compute gives the process a read-only $HOME and a small /tmp.
-// camoufox installs a ~1.3 GB browser into $XDG_CACHE_HOME/camoufox on first
-// launch, and its unzipper chmods every extracted file — which this container's
-// data mount rejects with EPERM. Pick a writable, executable directory with
-// room to spare, and make chmod best-effort before camoufox is imported.
+// Temporary diagnostics for Prisma Cloud compute: find out which mounts are
+// writable, whether they keep directory permissions, and whether a file we ship
+// in the bundle stays executable. Remove once the deploy path is settled.
 
 import fs from "node:fs"
-import { mkdirSync, mkdtempSync, rmSync, statfsSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
 
-const ignoreOnDataMount = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EACCES"])
-
-const originalChmodSync = fs.chmodSync
-// @ts-expect-error - the fs default export is the mutable CJS module object.
-fs.chmodSync = (path: fs.PathLike, mode: fs.Mode) => {
+const describe = (path: string): string => {
   try {
-    return originalChmodSync(path, mode)
+    const st = statSync(path)
+    return `mode=${(st.mode & 0o7777).toString(8)} uid=${st.uid} gid=${st.gid}`
   } catch (error) {
-    if (ignoreOnDataMount.has((error as NodeJS.ErrnoException).code ?? "")) return
-    throw error
+    return `stat failed: ${(error as NodeJS.ErrnoException).code ?? error}`
   }
 }
 
-const candidates = [
-  "/mnt/app/home",
-  "/",
-  "/var",
-  "/var/cache",
-  "/opt",
-  "/root",
-  "/home",
-  "/tmp",
-  "/var/tmp",
-  "/dev/shm",
-  process.cwd(),
-]
+console.log(`[diag] uid=${process.getuid?.()} gid=${process.getgid?.()} HOME=${process.env.HOME} cwd=${process.cwd()}`)
+try {
+  const mounts = fs
+    .readFileSync("/proc/mounts", "utf8")
+    .split("\n")
+    .filter((line) => line.includes(" /mnt") || line.includes(" /tmp ") || line.includes(" /dev/shm ") || line.includes(" / "))
+  console.log(`[diag] mounts:\n${mounts.join("\n")}`)
+} catch (error) {
+  console.log(`[diag] mounts unreadable: ${error}`)
+}
 
-const dirs: { dir: string; free: number }[] = []
+try {
+  console.log(`[diag] /mnt/app/home entries: ${fs.readdirSync("/mnt/app/home").join(", ")}`)
+  for (const entry of fs.readdirSync("/mnt/app/home")) {
+    console.log(`[diag]   ${entry} ${describe(join("/mnt/app/home", entry))}`)
+  }
+} catch (error) {
+  console.log(`[diag] /mnt/app/home listing failed: ${error}`)
+}
 
-for (const dir of candidates) {
+// The bundle is read-only, but a shipped file may keep its executable bit.
+const shipped = join(import.meta.dir, "exec-probe.sh")
+console.log(`[diag] shipped probe ${describe(shipped)}`)
+const shippedRun = spawnSync(shipped, { timeout: 5_000 })
+console.log(`[diag] shipped probe run: status=${shippedRun.status} error=${shippedRun.error?.message ?? "none"}`)
+
+for (const dir of ["/mnt/app/home", "/tmp", "/var/tmp", "/dev/shm"]) {
+  const unique = join(dir, `trawl-diag-${Date.now()}-${process.pid}`)
   try {
-    mkdirSync(dir, { recursive: true })
-    const probe = join(dir, ".trawl-write-probe")
-    writeFileSync(probe, "ok")
-    rmSync(probe)
-
-    // The unzipper chmods files, but what matters for camoufox is whether the
-    // mount already marks new files executable.
-    const script = join(dir, ".trawl-exec-probe")
+    mkdirSync(unique)
+    console.log(`[diag] ${unique} ${describe(unique)}`)
+    const sub = join(unique, "sub")
+    mkdirSync(sub)
+    console.log(`[diag] ${sub} ${describe(sub)}`)
+    const script = join(sub, "run.sh")
     writeFileSync(script, "#!/bin/sh\nexit 0\n")
-    const mode = fs.statSync(script).mode & 0o777
+    console.log(`[diag] ${script} written ${describe(script)}`)
+    try {
+      fs.chmodSync(script, 0o755)
+      console.log(`[diag] chmod ok ${describe(script)}`)
+    } catch (error) {
+      console.log(`[diag] chmod failed: ${(error as NodeJS.ErrnoException).code ?? error}`)
+    }
     const run = spawnSync(script, { timeout: 5_000 })
-    rmSync(script)
-
-    const stats = statfsSync(dir)
-    const free = Number(stats.bavail) * Number(stats.bsize)
-    const executable = run.status === 0
-    console.log(
-      `[fs] ${dir} free=${(free / 1e9).toFixed(2)}GB mode=${mode.toString(8)} exec=${executable ? "yes" : `no (${run.error?.message ?? run.status})`}`,
-    )
-    dirs.push({ dir, free })
+    console.log(`[diag] run: status=${run.status} error=${run.error?.message ?? "none"}`)
   } catch (error) {
-    console.log(`[fs] ${dir} unusable: ${(error as NodeJS.ErrnoException).code ?? error}`)
+    console.log(`[diag] ${unique} failed: ${(error as NodeJS.ErrnoException).code ?? error}`)
+  } finally {
+    rmSync(unique, { recursive: true, force: true })
   }
 }
 
-const roomy = dirs.filter((d) => d.free > 3_000_000_000).sort((a, b) => b.free - a.free)
-const chosen = roomy[0] ?? dirs.sort((a, b) => b.free - a.free)[0]
-
-if (chosen) {
-  const cache = join(chosen.dir, "trawl-cache")
-  const tmp = join(chosen.dir, "trawl-tmp")
-  mkdirSync(cache, { recursive: true })
-  mkdirSync(tmp, { recursive: true })
-  const made = mkdtempSync(join(tmp, "selftest-"))
-  rmSync(made, { recursive: true, force: true })
-  process.env.XDG_CACHE_HOME = cache
-  process.env.TMPDIR = tmp
-  console.log(`[fs] cache=${cache} tmp=${tmp} (${(chosen.free / 1e9).toFixed(2)}GB free)`)
-} else {
-  console.log("[fs] no writable directory found")
-}
+// Point the launcher at a cache on the roomiest mount for now; the diagnostics
+// above decide the final layout.
+process.env.XDG_CACHE_HOME = "/mnt/app/home/trawl-cache"
+process.env.TMPDIR = "/mnt/app/home/trawl-tmp"
 
 await import("./index")

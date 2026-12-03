@@ -63,7 +63,7 @@ To build from source instead:
 
 ```bash
 # Run from the repo root
-docker build -f apps/api/Dockerfile -t trawl .
+docker build -t trawl .
 docker run -d --name trawl -p 8191:8191 --shm-size=1gb trawl
 ```
 
@@ -81,7 +81,6 @@ font probes, and rendered output consistent. To retain the complete OS pool, bui
 ```bash
 docker build \
   --build-arg CAMOUFOX_KEEP_SPOOFED_OS_FONTS=1 \
-  -f apps/api/Dockerfile \
   -t trawl .
 ```
 
@@ -91,7 +90,7 @@ bundled dependencies and normally should not be overridden: `UBO_VERSION`, `UBO_
 `UBO_SHA256`, `GEOLITE_CITY_MIN_BYTES`, and (for the baseline image) `BUN_VERSION`.
 
 ::: warning Build context
-Both API Dockerfiles (`apps/api/Dockerfile` and `apps/api/Dockerfile.baseline`) require the **repo root** as the build context because they copy workspace packages (`packages/types`, `packages/browser`, `packages/tiers`). Always run `docker build` from the repo root with `-f apps/api/Dockerfile` (or `-f apps/api/Dockerfile.baseline`).
+Both API Dockerfiles (`Dockerfile` and `apps/api/Dockerfile.baseline`) require the **repo root** as the build context because they copy workspace packages (`packages/types`, `packages/browser`, `packages/tiers`). Always run `docker build` from the repo root (`docker build -t trawl .`, or `-f apps/api/Dockerfile.baseline` for the baseline image).
 :::
 
 ::: tip Why pull instead of build?

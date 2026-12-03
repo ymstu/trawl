@@ -78,7 +78,7 @@ CI runs `bun run verify` on every PR.
 
 Meta refresh integration tests use a real Camoufox browser with local HTTP fixtures,
 including a simulated cross-host challenge. They are skipped in the default test suite.
-Install the compatible browser version pinned in `apps/api/Dockerfile` (currently
+Install the compatible browser version pinned in `Dockerfile` (currently
 152.0.4-beta.30), then run:
 
 ```bash
@@ -204,7 +204,7 @@ with ongoing traffic, raw text, redirects, and native/FlareSolverr sessions. The
 do not contact CAPTCHA providers or establish live bypass success rates.
 
 ```bash
-docker build -f apps/api/Dockerfile -t trawl-smoke .
+docker build -t trawl-smoke .
 bash scripts/browser-smoke.sh trawl-smoke
 ```
 

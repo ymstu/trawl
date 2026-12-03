@@ -247,7 +247,6 @@ For example:
 ```bash
 docker build \
   --build-arg CAMOUFOX_KEEP_SPOOFED_OS_FONTS=1 \
-  -f apps/api/Dockerfile \
   -t trawl .
 ```
 

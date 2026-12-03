@@ -57,7 +57,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
       - name: Build standard runtime
-        run: docker build -f apps/api/Dockerfile -t trawl-smoke .
+        run: docker build -t trawl-smoke .
       - name: Test native proof of work with owned offline fixtures
         run: >-
           docker run --rm --network none --read-only --tmpfs /tmp:rw,size=64m

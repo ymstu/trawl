@@ -82,7 +82,7 @@ Use native ARM64 Docker images. The runner pins FlareSolverr and Byparr image di
 pull the references at the top of `run.py`, then build TRAWL from the repository root:
 
 ```bash
-docker build -f apps/api/Dockerfile -t trawl:benchmark .
+docker build -t trawl:benchmark .
 python3 benchmarks/run.py --trawl-image trawl:benchmark --rounds 2 --timeout-ms 30000 --session-products trawl flaresolverr --output /tmp/trawl-comparison-new
 ```
 

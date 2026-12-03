@@ -104,7 +104,7 @@ jobs:
         id: build
         with:
           context: .
-          file: apps/api/Dockerfile
+          file: Dockerfile
           platforms: ${{ matrix.platform }}
           push: true
           labels: ${{ steps.meta.outputs.labels }}

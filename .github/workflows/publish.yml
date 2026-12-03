@@ -1,7 +1,7 @@
 name: Publish
 
 # Builds `:X.Y.Z` and `:latest` tags of `ghcr.io/.../trawl` from
-# `apps/api/Dockerfile` on `v*` release tag pushes. The `v` prefix is stripped
+# `Dockerfile` on `v*` release tag pushes. The `v` prefix is stripped
 # per Docker convention (git tag `v1.0.0` -> docker tag `1.0.0`); `:latest`
 # auto-attaches via the default `latest=auto` flavor of `type=semver`.
 #
@@ -83,7 +83,7 @@ jobs:
         id: build
         with:
           context: .
-          file: apps/api/Dockerfile
+          file: Dockerfile
           platforms: ${{ matrix.platform }}
           push: true
           labels: ${{ steps.meta.outputs.labels }}

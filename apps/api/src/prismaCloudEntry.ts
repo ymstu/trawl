@@ -1,20 +1,11 @@
-// Prisma Cloud compute mounts the process home read-only. camoufox installs its
-// browser under the user cache directory, so pick the writable directory with
-// the most free space before any module that reads it is evaluated.
+// Prisma Cloud compute mounts the process home read-only for the usual cache
+// path, so pick a writable directory and verify it supports what camoufox's
+// installer needs before importing the app.
 
-import { mkdirSync, rmSync, statfsSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statfsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-const candidates = [
-  "/tmp",
-  "/var/tmp",
-  "/mnt/app",
-  "/mnt/app/data",
-  "/mnt/app/home",
-  "/data",
-  process.cwd(),
-]
-
+const candidates = ["/tmp", "/var/tmp", "/mnt/app/home", process.cwd()]
 let best: { dir: string; free: number } | undefined
 
 for (const dir of candidates) {
@@ -33,12 +24,22 @@ for (const dir of candidates) {
 }
 
 if (best) {
-  process.env.XDG_CACHE_HOME = join(best.dir, "trawl-cache")
-  process.env.TMPDIR = join(best.dir, "trawl-tmp")
-  mkdirSync(process.env.TMPDIR, { recursive: true })
+  const tmp = join(best.dir, "trawl-tmp")
+  const cache = join(best.dir, "trawl-cache")
+  mkdirSync(tmp, { recursive: true })
+  mkdirSync(cache, { recursive: true })
+  chmodSync(tmp, 0o777)
+  chmodSync(cache, 0o777)
+  try {
+    const made = mkdtempSync(join(tmp, "selftest-"))
+    rmSync(made, { recursive: true, force: true })
+    console.log(`[fs] mkdtemp works in ${tmp}`)
+  } catch (error) {
+    console.log(`[fs] mkdtemp FAILS in ${tmp}: ${(error as NodeJS.ErrnoException).code ?? error}`)
+  }
+  process.env.XDG_CACHE_HOME = cache
+  process.env.TMPDIR = tmp
   console.log(`[fs] using ${best.dir} (${(best.free / 1e9).toFixed(2)} GB free)`)
 }
 
-// camoufox reads its install dir once, when its module is evaluated, so set the
-// writable cache location before importing the app.
 await import("./index")

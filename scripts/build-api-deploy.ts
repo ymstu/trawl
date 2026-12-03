@@ -24,7 +24,7 @@ const externalPackages = ["playwright-core", "impit", "node-wreq"]
 await rm(out, { recursive: true, force: true })
 
 const result = await Bun.build({
-  entrypoints: [join(root, "apps/api/src/index.ts")],
+  entrypoints: [join(root, "apps/api/src/prismaCloudEntry.ts")],
   outdir: out,
   target: "bun",
   format: "esm",
